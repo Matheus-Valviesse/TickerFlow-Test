@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("TickerFlow")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+9a2a785d6da1e10196c7bc83d8a03cd12123455b")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e14bf7a3bd715722c005286c26cb9d3988266d4e")]
 [assembly: System.Reflection.AssemblyProductAttribute("TickerFlow")]
 [assembly: System.Reflection.AssemblyTitleAttribute("TickerFlow")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

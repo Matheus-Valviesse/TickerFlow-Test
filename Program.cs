@@ -6,7 +6,11 @@ using TickerFlow.UI;
 using TickerFlowEmail.Services;
 using TickerFlowEmail.Models;
 
-var checkInterval = TimeSpan.FromMinutes(4);
+using TickerFlow.Data;
+using TickerFlow.Domain;
+using TickerFlow.Events;
+
+var checkInterval = TimeSpan.FromMinutes(1);
 
 if (args.Length < 3)
 {
@@ -31,6 +35,15 @@ if (emailConfig == null)
     return;
 }
 
+
+using var dbContext = new EventStoreDbContext();
+dbContext.Database.EnsureCreated(); 
+var repository = new EventStoreRepository(dbContext);
+
+var startEvent = new MonitoringStartedEvent(symbol, targetSale, targetAcquire, DateTime.Now);
+await repository.AppendEventAsync(symbol, startEvent);
+
+
 TickerFlowUI.StartTable(symbol, targetSale, targetAcquire);
 
 var tickerFlowService = new TickerFlowService();
@@ -48,28 +61,43 @@ while (true)
 
     if (data != null)
     {
-        string currentAction = "HOLD";
+        // 1. Descobre a ação baseada nos alvos
+        string recommendedAction = "HOLD";
+        if (data.Price > targetSale) recommendedAction = "VENDER";
+        else if (data.Price < targetAcquire) recommendedAction = "COMPRAR";
 
-        if (data.Price > targetSale) 
-            currentAction = "VENDER";
+        // 2. EVENT STORE: Salva o preço lido no SQLite
+        var priceEvent = new PriceReadEvent(symbol, data.Price, recommendedAction, DateTime.Now);
+        await repository.AppendEventAsync(symbol, priceEvent);
 
-        else if (data.Price < targetAcquire) 
-            currentAction = "COMPRAR";
+        // 3. A MÁQUINA DO TEMPO: Puxa o histórico e reconstrói o estado
+        var history = repository.GetEvents(symbol);
+        var monitor = new TickerMonitor();
+        monitor.Rehydrate(history);
 
-        if (currentAction != "HOLD" )
+        // 4. A decisão agora é baseada no estado reconstruído (monitor)
+        if (monitor.LastAction != "HOLD")
         {
-            Console.WriteLine($"Status mudou para {currentAction}. Enviando email...");
-            emailService.SendAlert(symbol, data.Price, currentAction);
+            Console.WriteLine($"Status mudou para {monitor.LastAction}. Enviando email...");
+            emailService.SendAlert(symbol, monitor.CurrentPrice, monitor.LastAction);
+
+            // 5. EVENT STORE: Como mandou e-mail, salva isso na história também!
+            var emailEvent = new EmailAlertSentEvent(symbol, monitor.LastAction, monitor.CurrentPrice, emailConfig.RecipientEmail, DateTime.Now);
+            await repository.AppendEventAsync(symbol, emailEvent);
         }
         
-        TickerFlowUI.InsertyLine(data, currentAction);
+        TickerFlowUI.InsertyLine(data, monitor.LastAction);
     }
     else
     {
         Console.WriteLine($"{DateTime.Now:HH:mm:ss} | Erro ao obter dados.");
     }
 
+    // A CORREÇÃO DA MATEMÁTICA ESTÁ AQUI:
     var delayTime = checkInterval - stopwatch.Elapsed;
-    if (delayTime > TimeSpan.Zero) delayTime = TimeSpan.Zero;
+    if (delayTime < TimeSpan.Zero) // Se for MENOR que zero, a gente zera para não dar erro.
+    {
+        delayTime = TimeSpan.Zero;
+    } 
     await Task.Delay(delayTime);
 }
